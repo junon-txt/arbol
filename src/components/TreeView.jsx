@@ -1,31 +1,50 @@
 import React, { useRef, useState, useCallback, useEffect, useLayoutEffect } from 'react'
 import PersonNode from './PersonNode.jsx'
-import { AVATAR } from '../utils/layout.js'
+const PAD = 40
+const clampScale = s => Math.min(3, Math.max(0.2, s))
 
-const PAD = 80
+const STROKE = { child: '#CBD5E1', couple: '#C4B5FD', extra: '#CBD5E1' }
 
-export default function TreeView({ members, lines, selected, onSelect }) {
+// Fits the whole drawing in the viewport (never enlarging past 100%)
+function fitTransform(rect, width, height) {
+  const scale = Math.min((rect.width - 2 * PAD) / width, (rect.height - 2 * PAD) / height, 1)
+  return {
+    scale,
+    x: (rect.width - width * scale) / 2,
+    y: Math.max(PAD, (rect.height - height * scale) / 2),
+  }
+}
+
+const ICONS = {
+  in:  'M10 4v12M4 10h12',
+  out: 'M4 10h12',
+  fit: 'M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4',
+}
+
+export default function TreeView({ nodes, lines, width, height, selected, onSelect }) {
   const wrapRef = useRef(null)
   const dragRef = useRef(null)
   const touchRef = useRef(null)
   const [tf, setTf] = useState({ x: PAD, y: PAD, scale: 1 })
 
-  const maxX = Math.max(...members.map(m => m.x), 0) + AVATAR + PAD
-  const maxY = Math.max(...members.map(m => m.y), 0) + AVATAR + 60 + PAD
+  const fit = useCallback(() => {
+    const rect = wrapRef.current?.getBoundingClientRect()
+    if (rect && nodes.length) setTf(fitTransform(rect, width, height))
+  }, [nodes.length, width, height])
 
   // Center the tree in the viewport on first render
-  useLayoutEffect(() => {
-    const rect = wrapRef.current?.getBoundingClientRect()
-    if (!rect || !members.length) return
-    const scaleX = rect.width / maxX
-    const scaleY = rect.height / maxY
-    const scale = Math.min(scaleX, scaleY, 1)
-    setTf({
-      scale,
-      x: (rect.width - maxX * scale) / 2,
-      y: Math.max(PAD, (rect.height - maxY * scale) / 2),
+  useLayoutEffect(fit, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Zoom around the middle of the viewport (buttons)
+  const zoomBy = factor => {
+    const rect = wrapRef.current.getBoundingClientRect()
+    const ox = rect.width / 2, oy = rect.height / 2
+    setTf(t => {
+      const next = clampScale(t.scale * factor)
+      const r = next / t.scale
+      return { scale: next, x: ox - (ox - t.x) * r, y: oy - (oy - t.y) * r }
     })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   /* ── Drag (pointer) ── */
   // Touch is handled by the touch handlers below (they also do pinch), so ignore it here
@@ -54,7 +73,7 @@ export default function TreeView({ members, lines, selected, onSelect }) {
       const ox = e.clientX - rect.left
       const oy = e.clientY - rect.top
       setTf(t => {
-        const next = Math.min(3, Math.max(0.2, t.scale * (e.deltaY > 0 ? 0.9 : 1.1)))
+        const next = clampScale(t.scale * (e.deltaY > 0 ? 0.9 : 1.1))
         const r = next / t.scale
         return { scale: next, x: ox - (ox - t.x) * r, y: oy - (oy - t.y) * r }
       })
@@ -77,7 +96,7 @@ export default function TreeView({ members, lines, selected, onSelect }) {
     e.preventDefault()
     if (e.touches.length === 2 && touchRef.current) {
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY)
-      const next = Math.min(3, Math.max(0.2, touchRef.current.scale * (d / touchRef.current.dist)))
+      const next = clampScale(touchRef.current.scale * (d / touchRef.current.dist))
       setTf(t => ({ ...t, scale: next }))
     } else if (e.touches.length === 1 && dragRef.current) {
       const drag = dragRef.current
@@ -101,7 +120,13 @@ export default function TreeView({ members, lines, selected, onSelect }) {
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      style={{ touchAction: 'none' }}
+      style={{
+        touchAction: 'none',
+        // Dotted paper that pans and zooms with the tree
+        backgroundImage: 'radial-gradient(circle, #CBD5E1 1px, transparent 1.2px)',
+        backgroundSize: `${24 * tf.scale}px ${24 * tf.scale}px`,
+        backgroundPosition: `${tf.x}px ${tf.y}px`,
+      }}
     >
       {/* Transformed canvas */}
       <div
@@ -109,23 +134,32 @@ export default function TreeView({ members, lines, selected, onSelect }) {
           position: 'absolute',
           transformOrigin: '0 0',
           transform: `translate(${tf.x}px,${tf.y}px) scale(${tf.scale})`,
-          width: maxX,
-          height: maxY,
+          width,
+          height,
         }}
       >
         {/* Connection lines */}
         <svg
           style={{ position: 'absolute', inset: 0, overflow: 'visible', pointerEvents: 'none' }}
-          width={maxX}
-          height={maxY}
+          width={width}
+          height={height}
         >
-          {lines.map(({ key, d }) => (
-            <path key={key} d={d} fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeLinecap="round" />
+          {lines.map(({ key, d, kind }) => (
+            <path
+              key={key}
+              d={d}
+              fill="none"
+              stroke={STROKE[kind]}
+              strokeWidth={kind === 'couple' ? 2.5 : 2}
+              strokeDasharray={kind === 'extra' ? '5 5' : undefined}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           ))}
         </svg>
 
         {/* Person nodes */}
-        {members.map(m => (
+        {nodes.map(m => (
           <PersonNode
             key={m.id}
             member={m}
@@ -137,14 +171,21 @@ export default function TreeView({ members, lines, selected, onSelect }) {
 
       {/* HUD — zoom buttons */}
       <div className="absolute bottom-5 right-5 flex flex-col gap-1.5">
-        {[['＋', 1.2, 'Acercar'], ['－', 1 / 1.2, 'Alejar']].map(([label, factor, name]) => (
+        {[
+          ['in', 'Acercar', () => zoomBy(1.2)],
+          ['out', 'Alejar', () => zoomBy(1 / 1.2)],
+          ['fit', 'Ver todo', fit],
+        ].map(([icon, name, onClick]) => (
           <button
-            key={label}
+            key={icon}
             aria-label={name}
-            onClick={() => setTf(t => ({ ...t, scale: Math.min(3, Math.max(0.2, t.scale * factor)) }))}
-            className="w-9 h-9 rounded-xl bg-white border border-gray-200 shadow-sm text-gray-500 hover:bg-gray-50 hover:text-gray-800 transition-colors flex items-center justify-center text-base font-medium"
+            title={name}
+            onClick={onClick}
+            className="w-9 h-9 rounded-xl bg-white border border-gray-200 shadow-sm text-gray-500 hover:bg-gray-50 hover:text-gray-800 transition-colors flex items-center justify-center"
           >
-            {label}
+            <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d={ICONS[icon]} />
+            </svg>
           </button>
         ))}
       </div>

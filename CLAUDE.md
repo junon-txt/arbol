@@ -18,7 +18,7 @@ Vite + React 18 + Tailwind CSS v3 (`@tailwindcss/typography` for prose). No rout
 
 ## Architecture
 
-**Data pipeline**: Google Sheet `Miembros` tab → Apps Script web app (`apps-script/Code.gs`, `doGet`) → `src/utils/api.js` (`fetchMembers`, at runtime) → `familyData.js` (`toMember`) → `layout.js` → React components. No member data is bundled; the static site needs `VITE_API_URL` (the Apps Script `/exec` URL; `.env.local` locally, a repo variable in `.github/workflows/deploy.yml`).
+**Data pipeline**: Google Sheet `Miembros` tab → Apps Script web app (`apps-script/Code.gs`, `doGet`) → `src/utils/api.js` (`fetchMembers`, at runtime) → `familyData.js` (`toMember`) → `family.js` (`linkFamily`) → `layout.js` → React components. No member data is bundled; the static site needs `VITE_API_URL` (the Apps Script `/exec` URL; `.env.local` locally, a repo variable in `.github/workflows/deploy.yml`).
 
 ### Backend (`apps-script/Code.gs`)
 
@@ -30,23 +30,25 @@ Bound to the spreadsheet, deployed as a web app ("Execute as: Me", "Anyone"); th
 
 ### `src/utils/familyData.js`
 
-`toMember(raw)` derives `name`, `parents` (`[fatherId, motherId]`), `photo` (Drive link → `lh3.googleusercontent.com/d/<id>` URL) and keeps the raw link as `photoLink`. Parent IDs without their own row are allowed and skipped by the layout.
+`toMember(raw)` derives `name`, `photo` (Drive link → `lh3.googleusercontent.com/d/<id>` URL) and keeps the raw link as `photoLink`.
+
+### `src/utils/family.js`
+
+`linkFamily(members)` sets each member's `parents` to resolved keys. A parent ID with its own row stays as is. A parent ID **without** a row (an in-law) is scoped to the other parent (`ariel::claudia-peñaloza`), because two different people can share an ID like `ariel`; otherwise their children would show as siblings. `relativesOf(member, all)` returns parents / siblings (share a key) / partners / children; parents and partners without a row come back as `{ id, name, external: true }`.
 
 ### `src/utils/layout.js`
 
-`computeLayout(members)` auto-computes positions via two passes:
-1. **Pass 1 — subtree widths (bottom-up)**: each child is assigned to its first listed parent (*primary parent*). A node's `width` = number of leaf-slots its owned subtree occupies (leaves = 1, internal = sum of children widths). This gives every ancestor a horizontal reservation proportional to its descendants.
-2. **Pass 2 — x positions (top-down, per generation)**: nodes are sorted by average parent x, then placed greedily — each node occupies a block of `width` slot-units, starting at `max(preferred_x, prev_right_edge + w/2)`. A centering correction then shifts the whole tier so constrained nodes land on their ideal average. Unconstrained roots are placed sequentially by id.
-
-This guarantees no horizontal overlap regardless of tree depth, and arrows never skew sideways.
-
-`buildLines(positioned)` emits one cubic bezier per parent→child pair (parent circle bottom → child circle top).
+`computeLayout(members)` → `{ nodes, lines, width, height }`. Couple-based tidy tree:
+- Each child belongs to its first parent with a row (*primary*). That parent's children are grouped by the other parent (*unions*).
+- A person's row = them + their partners (alternating right, left). Partners without a row become small `external` nodes. A partner with a row but no parents and no children of their own (e.g. a grandmother listed only as `Madre ID`) is drawn in that row too.
+- Pass 1: block width (slots) = max(row size, sum of children blocks + gaps). Pass 2: children placed side by side, then the row positioned so each couple's midpoint sits over its children. Blocks never overlap.
+- `lines`: `couple` (horizontal between partners), `child` (orthogonal elbow from couple midpoint, or from under the name for a single parent), `extra` (dashed curve when a child's second parent has a row but sits elsewhere in the tree).
 
 ### Components
 
-- `TreeView` — pan/zoom canvas (pointer + wheel + touch). Renders SVG line layer beneath absolutely-positioned `PersonNode`s.
-- `PersonNode` — circular avatar (photo or gradient+initials) + name + years. `data-person` attr prevents drag from firing on click.
-- `ProfileModal` — bottom-sheet on mobile, centered card on desktop. Cover strip, overlapping avatar, markdown bio via `marked`, family mini-avatars (parents / siblings / children) that navigate to each other. **Editar** swaps the body for `EditForm`.
+- `TreeView` — pan/zoom canvas (pointer + wheel + touch). Renders SVG line layer beneath absolutely-positioned `PersonNode`s, on a dotted background that pans with the canvas. Zoom in / out / fit buttons.
+- `PersonNode` — circular avatar (photo or gradient+initials) + name + years. `data-person` attr prevents drag from firing on click. External partners render as a dashed placeholder, not clickable.
+- `ProfileModal` — bottom-sheet on mobile, centered card on desktop. Cover strip, overlapping avatar, markdown bio via `marked`, family mini-avatars (parents / siblings / partners / children) that navigate to each other. **Editar** swaps the body for `EditForm`.
 - `EditForm` — edits a member; sends only changed fields.
 - `CodeDialog` — asks for and verifies an edit code.
 - `App` — loads members, owns `selected` and the edit session (`{ code, editor }` in `localStorage`), wires tree ↔ modal ↔ API.

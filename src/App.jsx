@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchMembers, updateMember, uploadPhoto, ApiError } from './utils/api.js'
 import { toMember } from './utils/familyData.js'
-import { computeLayout, buildLines } from './utils/layout.js'
+import { linkFamily } from './utils/family.js'
+import { computeLayout } from './utils/layout.js'
 import TreeView from './components/TreeView.jsx'
 import ProfileModal from './components/ProfileModal.jsx'
 import CodeDialog from './components/CodeDialog.jsx'
@@ -41,12 +42,14 @@ export default function App() {
   }, [])
   useEffect(load, [load])
 
-  const { positioned, lines } = useMemo(() => {
-    const positioned = computeLayout((raw ?? []).map(toMember))
-    return { positioned, lines: buildLines(positioned) }
+  // `members`: people with a row, parents resolved (family.js). `layout`: what the tree draws,
+  // which also includes partners without a row.
+  const { members, layout } = useMemo(() => {
+    const members = linkFamily((raw ?? []).map(toMember))
+    return { members, layout: computeLayout(members) }
   }, [raw])
 
-  const selectedMember = selected ? positioned.find(m => m.id === selected) : null
+  const selectedMember = selected ? members.find(m => m.id === selected) : null
 
   const login = s => { saveSession(s); setSession(s) }
   const logout = () => { saveSession(null); setSession(null) }
@@ -81,7 +84,7 @@ export default function App() {
           <path d="M10 2a1 1 0 011 1v1.07A7.002 7.002 0 0116.93 10H18a1 1 0 110 2h-1.07A7.002 7.002 0 0111 17.93V19a1 1 0 11-2 0v-1.07A7.002 7.002 0 013.07 12H2a1 1 0 110-2h1.07A7.002 7.002 0 019 4.07V3a1 1 0 011-1zm0 4a5 5 0 100 10A5 5 0 0010 6z" />
         </svg>
         <span className="text-base font-semibold text-gray-900 tracking-tight">Árbol Genealógico</span>
-        {raw && <span className="ml-1 text-sm text-gray-400 hidden sm:inline">{positioned.length} familiares</span>}
+        {raw && <span className="ml-1 text-sm text-gray-400 hidden sm:inline">{members.length} familiares</span>}
 
         <div className="ml-auto flex items-center gap-2 text-sm">
           {session ? (
@@ -101,8 +104,10 @@ export default function App() {
       <div className="flex-1 overflow-hidden">
         {raw ? (
           <TreeView
-            members={positioned}
-            lines={lines}
+            nodes={layout.nodes}
+            lines={layout.lines}
+            width={layout.width}
+            height={layout.height}
             selected={selected}
             onSelect={setSelected}
           />
@@ -124,7 +129,7 @@ export default function App() {
       {selectedMember && (
         <ProfileModal
           member={selectedMember}
-          allMembers={positioned}
+          allMembers={members}
           onClose={() => setSelected(null)}
           onNavigate={id => setSelected(id)}
           requireSession={requireSession}

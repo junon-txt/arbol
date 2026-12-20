@@ -3,8 +3,9 @@ export function nameToGradient(name) {
   let h = 0
   for (let i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h)
   const h1 = Math.abs(h % 360)
-  const h2 = (h1 + 45) % 360
-  return `linear-gradient(135deg, hsl(${h1},60%,55%), hsl(${h2},65%,42%))`
+  const h2 = (h1 + 30) % 360
+  // Muted tones, so a tree full of initials reads calm rather than rainbow
+  return `linear-gradient(135deg, hsl(${h1},42%,62%), hsl(${h2},38%,46%))`
 }
 
 export function initials(name) {

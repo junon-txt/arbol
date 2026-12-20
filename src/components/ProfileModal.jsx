@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { marked } from 'marked'
 import { nameToGradient, initials } from '../utils/avatar.js'
 import EditForm from './EditForm.jsx'
+import { relativesOf } from '../utils/family.js'
 
 marked.setOptions({ breaks: true })
 
@@ -36,8 +37,19 @@ function RelSection({ title, people, onNavigate }) {
       <div className="flex flex-wrap gap-4">
         {people.map(p => (
           <div key={p.id} className="flex flex-col items-center gap-1.5" style={{ maxWidth: 64 }}>
-            <Avatar member={p} size={48} onClick={() => onNavigate(p.id)} />
-            <span className="text-xs text-gray-600 text-center leading-tight truncate w-full">{p.name.split(' ')[0]}</span>
+            {p.external ? (
+              // Mentioned as a parent but without a row of their own: shown, not navigable
+              <span
+                className="flex items-center justify-center rounded-full border-2 border-dashed border-gray-300 text-gray-400 text-sm font-semibold"
+                style={{ width: 48, height: 48 }}
+                title="Sin ficha"
+              >
+                {initials(p.name)}
+              </span>
+            ) : (
+              <Avatar member={p} size={48} onClick={() => onNavigate(p.id)} />
+            )}
+            <span className={`text-xs text-center leading-tight truncate w-full ${p.external ? 'text-gray-400' : 'text-gray-600'}`}>{p.name.split(' ')[0]}</span>
           </div>
         ))}
       </div>
@@ -49,15 +61,10 @@ export default function ProfileModal({ member, allMembers, onClose, onNavigate, 
   const [editing, setEditing] = useState(false)
   useEffect(() => setEditing(false), [member.id])
 
-  const byId = Object.fromEntries(allMembers.map(m => [m.id, m]))
-  const parents  = (member.parents ?? []).map(id => byId[id]).filter(Boolean)
-  const children = allMembers.filter(m => (m.parents ?? []).includes(member.id))
-  const siblings = allMembers.filter(m =>
-    m.id !== member.id && (m.parents ?? []).some(p => (member.parents ?? []).includes(p))
-  )
+  const { parents, siblings, partners, children } = relativesOf(member, allMembers)
   const dates = [member.born && `Nació ${member.born}`, member.died && `Falleció ${member.died}`].filter(Boolean).join(' · ')
   const bioHtml = member.bio ? marked.parse(member.bio) : null
-  const hasFamily = parents.length || children.length || siblings.length
+  const hasFamily = parents.length || siblings.length || partners.length || children.length
 
   useEffect(() => {
     // Escape only closes when nothing is stacked on top (code dialog) and no edit is in progress
@@ -146,6 +153,7 @@ export default function ProfileModal({ member, allMembers, onClose, onNavigate, 
             <div className={`px-5 pb-5 ${bioHtml ? 'pt-5 border-t border-gray-100' : ''}`}>
               <RelSection title="Padres"   people={parents}  onNavigate={onNavigate} />
               <RelSection title="Hermanos" people={siblings} onNavigate={onNavigate} />
+              <RelSection title={partners.length > 1 ? 'Parejas' : 'Pareja'} people={partners} onNavigate={onNavigate} />
               <RelSection title="Hijos"    people={children} onNavigate={onNavigate} />
             </div>
           )}

@@ -13,7 +13,6 @@ export function toMember(raw) {
   return {
     ...raw,
     name: name || raw.id,
-    parents: [raw.fatherId, raw.motherId].filter(Boolean),
     photo: photoUrl(raw.photo),
     photoLink: raw.photo,
   }
