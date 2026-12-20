@@ -58,8 +58,8 @@ export function birthKey(m) {
   return +year * 10000 + month * 100 + day
 }
 
-// Youngest first (left), oldest last (right). Unknown dates keep their sheet order, after the known.
-export const YOUNGEST_FIRST = true
+// Oldest first (left), youngest last (right). Dates without a year keep their sheet order, after the known.
+export const YOUNGEST_FIRST = false
 
 export function byAge(a, b) {
   const ka = birthKey(a), kb = birthKey(b)
